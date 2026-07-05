@@ -1,0 +1,116 @@
+{% extends 'frontend/base.html' %}
+{% block title %}Mes recommandations — Orientation Scolaire{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+  <h3 class="mb-0">Mes recommandations de filières</h3>
+  <div class="d-flex gap-2">
+    <button class="btn btn-outline-secondary" onclick="calculer()">
+      <i class="bi bi-arrow-repeat"></i> Recalculer
+    </button>
+    <button class="btn btn-dechets" onclick="telechargerPDF()">
+      <i class="bi bi-file-earmark-pdf"></i> Télécharger le rapport PDF
+    </button>
+  </div>
+</div>
+<div id="alert-box"></div>
+
+<div id="empty-state" class="d-none">
+  <div class="card card-stat">
+    <div class="card-body text-center py-5">
+      <i class="bi bi-stars" style="font-size:2.5rem;color:var(--gold);"></i>
+      <h5 class="mt-3">Pas encore de recommandations</h5>
+      <p class="text-muted">Assurez-vous d'avoir complété votre profil, ajouté vos notes et passé le test RIASEC.</p>
+      <button class="btn btn-dechets" onclick="calculer()">
+        <i class="bi bi-magic"></i> Calculer mes recommandations
+      </button>
+    </div>
+  </div>
+</div>
+
+<div id="recommandations-list" class="row g-3"></div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+async function loadRecommandations() {
+  const res = await apiFetch('/recommandations/mes-recommandations/');
+  if (!res.ok) {
+    document.getElementById('empty-state').classList.remove('d-none');
+    return;
+  }
+  const recs = await res.json();
+  if (recs.length === 0) {
+    document.getElementById('empty-state').classList.remove('d-none');
+    return;
+  }
+  render(recs);
+}
+
+function render(recs) {
+  document.getElementById('empty-state').classList.add('d-none');
+  document.getElementById('recommandations-list').innerHTML = recs.map((r, i) => `
+    <div class="col-lg-6">
+      <div class="card card-stat h-100">
+        <div class="card-body">
+          <div class="d-flex align-items-start gap-3">
+            <span class="rank-badge rank-${i+1}">${r.rang}</span>
+            <div class="flex-grow-1">
+              <div class="domaine-tag">${r.filiere_detail.domaine_display}</div>
+              <h6 class="mb-1">${r.filiere_detail.nom}</h6>
+              <p class="small text-muted mb-2">${r.filiere_detail.description || ''}</p>
+
+              <div class="mb-1 d-flex justify-content-between small">
+                <span>Score notes</span><span>${r.score_notes}/100</span>
+              </div>
+              <div class="score-bar-track mb-2"><div class="score-bar-fill" style="width:${r.score_notes}%"></div></div>
+
+              <div class="mb-1 d-flex justify-content-between small">
+                <span>Score RIASEC</span><span>${r.score_riasec}/100</span>
+              </div>
+              <div class="score-bar-track mb-2"><div class="score-bar-fill" style="width:${r.score_riasec}%"></div></div>
+
+              <div class="d-flex justify-content-between align-items-center mt-3">
+                <span class="fw-semibold">Score global</span>
+                <span class="badge bg-dark" style="font-family:'IBM Plex Mono',monospace;font-size:.9rem;">${r.score_final}/100</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `).join('');
+}
+
+async function calculer() {
+  const res = await apiFetch('/recommandations/calculer/', { method: 'POST' });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    showAlert('alert-box', err.detail || 'Erreur lors du calcul des recommandations.');
+    return;
+  }
+  const recs = await res.json();
+  showAlert('alert-box', 'Recommandations mises à jour.', 'success');
+  render(recs);
+}
+
+async function telechargerPDF() {
+  const res = await apiFetch('/recommandations/rapport-pdf/');
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    showAlert('alert-box', err.detail || 'Impossible de générer le rapport. Calculez d\'abord vos recommandations.');
+    return;
+  }
+  const blob = await res.blob();
+  const url = window.URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'rapport_orientation.pdf';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+loadRecommandations();
+</script>
+{% endblock %}

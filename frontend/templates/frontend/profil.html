@@ -1,0 +1,114 @@
+{% extends 'frontend/base.html' %}
+{% block title %}Mon profil — Orientation Scolaire{% endblock %}
+
+{% block content %}
+<h3 class="mb-4">Mon profil</h3>
+<div id="alert-box"></div>
+
+<div class="card card-stat">
+  <div class="card-body">
+    <form id="profil-form">
+      <div class="row g-3">
+        <div class="col-md-6">
+          <label class="form-label">Nom</label>
+          <input type="text" class="form-control" id="nom" required>
+        </div>
+        <div class="col-md-6">
+          <label class="form-label">Prénom</label>
+          <input type="text" class="form-control" id="prenom" required>
+        </div>
+
+        <div class="col-md-4">
+          <label class="form-label">Date de naissance</label>
+          <input type="date" class="form-control" id="date_naissance">
+        </div>
+        <div class="col-md-4">
+          <label class="form-label">Téléphone</label>
+          <input type="text" class="form-control" id="telephone">
+        </div>
+        <div class="col-md-4">
+          <label class="form-label">Lycée</label>
+          <input type="text" class="form-control" id="lycee">
+        </div>
+
+        <div class="col-md-6">
+          <label class="form-label">Série du Bac</label>
+          <select class="form-select" id="serie_bac" required>
+            <option value="S1">S1 — Sciences Expérimentales (Maths)</option>
+            <option value="S2">S2 — Sciences Expérimentales (SVT)</option>
+            <option value="S3">S3 — Sciences et Techniques Industrielles</option>
+            <option value="L">L — Lettres</option>
+            <option value="L2">L2 — Lettres (langues)</option>
+            <option value="G">G — Gestion</option>
+            <option value="T">T — Techniques</option>
+          </select>
+        </div>
+        <div class="col-md-6">
+          <label class="form-label">Année du Bac</label>
+          <input type="number" class="form-control" id="annee_bac" min="2020" max="2035" required>
+        </div>
+
+        <div class="col-12">
+          <label class="form-label">Centres d'intérêt</label>
+          <textarea class="form-control" id="centres_interet" rows="3"
+            placeholder="Ex : sciences, aide aux autres, informatique, dessin..."></textarea>
+        </div>
+      </div>
+
+      <div class="mt-4">
+        <button type="submit" class="btn btn-dechets" id="submit-btn">
+          <i class="bi bi-check-circle"></i> Enregistrer mon profil
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+async function loadProfil() {
+  const res = await apiFetch('/eleves/mon-profil/');
+  if (!res.ok) return; // pas encore de profil, formulaire vide
+  const e = await res.json();
+  document.getElementById('nom').value = e.nom || '';
+  document.getElementById('prenom').value = e.prenom || '';
+  document.getElementById('date_naissance').value = e.date_naissance || '';
+  document.getElementById('telephone').value = e.telephone || '';
+  document.getElementById('lycee').value = e.lycee || '';
+  document.getElementById('serie_bac').value = e.serie_bac;
+  document.getElementById('annee_bac').value = e.annee_bac;
+  document.getElementById('centres_interet').value = e.centres_interet || '';
+}
+
+document.getElementById('profil-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = document.getElementById('submit-btn');
+  btn.disabled = true;
+  btn.innerHTML = 'Enregistrement...';
+
+  const body = {
+    nom: document.getElementById('nom').value,
+    prenom: document.getElementById('prenom').value,
+    date_naissance: document.getElementById('date_naissance').value || null,
+    telephone: document.getElementById('telephone').value,
+    lycee: document.getElementById('lycee').value,
+    serie_bac: document.getElementById('serie_bac').value,
+    annee_bac: parseInt(document.getElementById('annee_bac').value),
+    centres_interet: document.getElementById('centres_interet').value,
+  };
+
+  const res = await apiFetch('/eleves/mon-profil/', { method: 'PUT', body: JSON.stringify(body) });
+
+  if (res.ok) {
+    showAlert('alert-box', 'Profil enregistré avec succès.', 'success');
+  } else {
+    showAlert('alert-box', "Erreur lors de l'enregistrement du profil.");
+  }
+  btn.disabled = false;
+  btn.innerHTML = '<i class="bi bi-check-circle"></i> Enregistrer mon profil';
+});
+
+loadProfil();
+</script>
+{% endblock %}

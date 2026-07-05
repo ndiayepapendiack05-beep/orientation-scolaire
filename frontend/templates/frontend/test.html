@@ -1,0 +1,166 @@
+{% extends 'frontend/base.html' %}
+{% block title %}Test RIASEC — Orientation Scolaire{% endblock %}
+
+{% block content %}
+<h3 class="mb-2">Test psychotechnique RIASEC</h3>
+<p class="text-muted mb-4">Pour chaque affirmation, indiquez votre degré d'accord de 1 (pas du tout d'accord) à 5 (tout à fait d'accord).</p>
+<div id="alert-box"></div>
+
+<div id="test-section">
+  <form id="riasec-form">
+    <div id="questions-container"></div>
+    <div class="d-flex justify-content-between align-items-center mt-4">
+      <span class="text-muted small" id="progress-text">0 / 0 répondues</span>
+      <button type="submit" class="btn btn-dechets" id="submit-btn">
+        <i class="bi bi-check2-circle"></i> Valider mes réponses
+      </button>
+    </div>
+  </form>
+</div>
+
+<div id="result-section" class="d-none">
+  <div class="card card-stat">
+    <div class="card-body">
+      <div class="d-flex justify-content-between align-items-start mb-3">
+        <h5 class="mb-0">Votre profil d'intérêts</h5>
+        <span class="badge" id="code-dominant-badge" style="font-size:1rem;"></span>
+      </div>
+      <canvas id="riasec-chart" height="120"></canvas>
+      <div class="mt-4 d-flex gap-2">
+        <button class="btn btn-outline-secondary" onclick="refaireTest()">
+          <i class="bi bi-arrow-repeat"></i> Refaire le test
+        </button>
+        <a href="{% url 'frontend:recommandations' %}" class="btn btn-dechets">
+          <i class="bi bi-stars"></i> Voir mes recommandations de filières
+        </a>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+const CATEGORIE_LABELS = {
+  R: 'Réaliste', I: 'Investigateur', A: 'Artistique',
+  S: 'Social', E: 'Entreprenant', C: 'Conventionnel',
+};
+let questions = [];
+
+async function loadQuestions() {
+  questions = await apiFetchAll('/questions/');
+  const container = document.getElementById('questions-container');
+  container.innerHTML = questions.map((q, i) => `
+    <div class="card card-stat mb-3">
+      <div class="card-body">
+        <div class="d-flex justify-content-between align-items-start mb-2">
+          <p class="mb-0 fw-medium">${i + 1}. ${q.enonce}</p>
+          <span class="badge badge-riasec-${q.categorie} ms-2">${q.categorie}</span>
+        </div>
+        <div class="d-flex gap-2 mt-2" role="radiogroup">
+          ${[1,2,3,4,5].map(v => `
+            <div class="likert-option">
+              <input type="radio" class="d-none" name="q_${q.id}" id="q_${q.id}_${v}" value="${v}" onchange="updateProgress()">
+              <label for="q_${q.id}_${v}" class="btn btn-outline-secondary btn-sm px-3">${v}</label>
+            </div>
+          `).join('')}
+        </div>
+        <div class="d-flex justify-content-between text-muted small mt-1">
+          <span>Pas du tout d'accord</span><span>Tout à fait d'accord</span>
+        </div>
+      </div>
+    </div>
+  `).join('');
+  updateProgress();
+}
+
+function updateProgress() {
+  const answered = questions.filter(q => document.querySelector(`input[name="q_${q.id}"]:checked`)).length;
+  document.getElementById('progress-text').textContent = `${answered} / ${questions.length} répondues`;
+}
+
+document.getElementById('riasec-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const reponses = [];
+  for (const q of questions) {
+    const checked = document.querySelector(`input[name="q_${q.id}"]:checked`);
+    if (checked) reponses.push({ question: q.id, valeur: parseInt(checked.value) });
+  }
+
+  if (reponses.length < questions.length) {
+    showAlert('alert-box', `Merci de répondre à toutes les questions (${reponses.length}/${questions.length} pour l'instant).`);
+    return;
+  }
+
+  const btn = document.getElementById('submit-btn');
+  btn.disabled = true;
+  btn.innerHTML = 'Envoi en cours...';
+
+  const res1 = await apiFetch('/questions/repondre/', { method: 'POST', body: JSON.stringify(reponses) });
+  if (!res1.ok) {
+    showAlert('alert-box', "Erreur lors de l'enregistrement des réponses.");
+    btn.disabled = false;
+    btn.innerHTML = '<i class="bi bi-check2-circle"></i> Valider mes réponses';
+    return;
+  }
+
+  const res2 = await apiFetch('/resultats-riasec/calculer/', { method: 'POST' });
+  if (!res2.ok) {
+    showAlert('alert-box', 'Erreur lors du calcul du profil RIASEC.');
+    btn.disabled = false;
+    btn.innerHTML = '<i class="bi bi-check2-circle"></i> Valider mes réponses';
+    return;
+  }
+  const resultat = await res2.json();
+  afficherResultat(resultat);
+});
+
+function afficherResultat(resultat) {
+  document.getElementById('test-section').classList.add('d-none');
+  document.getElementById('result-section').classList.remove('d-none');
+
+  const badge = document.getElementById('code-dominant-badge');
+  badge.textContent = resultat.code_dominant;
+  badge.className = `badge badge-riasec-${resultat.code_dominant[0]}`;
+
+  const labels = Object.keys(resultat.scores).map(c => `${CATEGORIE_LABELS[c]} (${c})`);
+  const values = Object.values(resultat.scores);
+
+  new Chart(document.getElementById('riasec-chart'), {
+    type: 'radar',
+    data: {
+      labels,
+      datasets: [{
+        label: 'Score /100',
+        data: values,
+        backgroundColor: 'rgba(27,122,77,0.2)',
+        borderColor: '#1B7A4D',
+        pointBackgroundColor: '#1B7A4D',
+      }]
+    },
+    options: {
+      scales: { r: { beginAtZero: true, max: 100, ticks: { stepSize: 20 } } },
+      plugins: { legend: { display: false } },
+    }
+  });
+}
+
+async function checkExistingResult() {
+  const res = await apiFetch('/resultats-riasec/mon-resultat/');
+  if (res.ok) {
+    const resultat = await res.json();
+    afficherResultat(resultat);
+  } else {
+    loadQuestions();
+  }
+}
+
+function refaireTest() {
+  document.getElementById('result-section').classList.add('d-none');
+  document.getElementById('test-section').classList.remove('d-none');
+  loadQuestions();
+}
+
+checkExistingResult();
+</script>
+{% endblock %}
